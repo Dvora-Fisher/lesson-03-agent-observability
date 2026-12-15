@@ -6,22 +6,28 @@ LOOP_THRESHOLD = 3   # the same tool with the same arguments, 3 times or more in
 
 
 def percentile(values: list[float], p: float) -> float:
-    """TODO (step 4): the p-th percentile (p between 0 and 100) of values, with linear interpolation.
+    if not values:
+        return 0
 
-    Sort the values. The position is (n - 1) * p / 100. If it falls between two values, take the point
-    between them in the same proportion. percentile([1, 2, 3, 4], 50) == 2.5. An empty list returns 0.
-    """
-    raise NotImplementedError("step 4a: write percentile")
+    values = sorted(values)
+    pos = (len(values) - 1) * p / 100
 
+    lower = int(pos)
+    upper = min(lower + 1, len(values) - 1)
+    fraction = pos - lower
+
+    return values[lower] + fraction * (
+        values[upper] - values[lower]
+    )
 
 def find_loops(turn_steps: list[dict]) -> int:
-    """TODO (step 4): how many times the most repeated tool call in this turn was made.
+    counts = Counter(
+        step["args_hash"]
+        for step in turn_steps
+        if step["kind"] == "tool"
+    )
 
-    A tool call is identified by args_hash (tool name + arguments). Only steps with kind == "tool" count.
-    Returns 0 if the turn has no tool calls. A result of LOOP_THRESHOLD or more means the agent was looping.
-    """
-    raise NotImplementedError("step 4b: write find_loops")
-
+    return max(counts.values(), default=0)
 
 def _t(iso: str) -> datetime:
     return datetime.fromisoformat(iso.replace("Z", "+00:00"))

@@ -22,8 +22,8 @@ from agent.tracing import get_langfuse
 
 # ---- settings you will measure in step 5 -------------------------------------------------------------
 MAX_STEPS = 12            # the most LLM calls in one turn, before the loop is stopped
-REPEAT_GUARD = False      # stop a tool call that already failed twice with the same arguments
-PROMPT_CACHING = False    # cache the system prompt and the tool definitions
+REPEAT_GUARD = True      # stop a tool call that already failed twice with the same arguments
+PROMPT_CACHING = True    # cache the system prompt and the tool definitions
 # -------------------------------------------------------------------------------------------------------
 
 _KB = None
@@ -102,7 +102,20 @@ class Agent:
     def run_turn(self, conv: Conversation, user_text: str) -> TurnResult:
         conv.turns += 1
         conv.messages.append({"role": "user", "content": user_text})
-        result = self._loop(conv)   # TODO step 2a: a trace for the turn (see README)
+
+        with self.lf.start_as_current_observation(
+            name="run_turn",
+            as_type="agent",
+            input=user_text
+        ) as obs:
+            with propagate_attributes(
+                user_id=conv.user_id,
+                session_id=conv.id
+            ):
+                result = self._loop(conv)
+                obs.update(output=result.answer)
+                result.trace_id = self.lf.get_current_trace_id()
+
         return result
 
     def _loop(self, conv: Conversation) -> TurnResult:
@@ -111,18 +124,51 @@ class Agent:
         self._failures: dict[str, int] = {}
         answer, stopped = "", False
         for _ in range(MAX_STEPS):
-            resp = self._call_llm(conv)   # TODO step 2b: a generation with model, usage and cost
+            with self.lf.start_as_current_observation(
+                name="claude",
+                as_type="generation",
+                model=self.llm.model,
+                input=conv.messages
+            ) as gen:
+                resp = self._call_llm(conv)
+
+                gen.update(
+                    output=resp.content,
+                    usage_details=resp.usage,
+                    cost_details=cost_details(resp.model, resp.usage)
+                )
+
             conv.messages.append({"role": "assistant", "content": resp.content})
             tool_uses = [b for b in resp.content if b.get("type") == "tool_use"]
+              # TODO step 2b: a generation with model, usage and cost
             if not tool_uses:
                 answer = " ".join(b["text"] for b in resp.content if b.get("type") == "text")
                 break
             results = []
             for block in tool_uses:
                 name, args = block["name"], block["input"]
-                output, error = self._exec_tool(name, args)   # TODO step 2c: a tool observation; mark errors
-                results.append({"type": "tool_result", "tool_use_id": block["id"], "content": output,
-                                **({"is_error": True} if error else {})})
+
+                with self.lf.start_as_current_observation(
+                    name=name,
+                    as_type="tool",
+                    input=args
+                ) as obs:
+                    output, error = self._exec_tool(name, args)
+
+                    obs.update(output=output)
+
+                    if error:
+                        obs.update(
+                            level="ERROR",
+                            status_message=error
+                        )
+
+                results.append({
+                    "type": "tool_result",
+                    "tool_use_id": block["id"],
+                    "content": output,
+                    **({"is_error": True} if error else {})
+                })
             conv.messages.append({"role": "user", "content": results})
         else:
             stopped = True

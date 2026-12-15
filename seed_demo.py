@@ -14,6 +14,8 @@ The traces are built from the agent's own step records (agent.Step), not from yo
 works the same before and after step 2. Langfuse Cloud's free plan keeps 30 days of data, so run this again
 before a lesson. Each run adds new traces; use a fresh Langfuse project if you want a clean demo.
 """
+import truststore
+truststore.inject_into_ssl()
 import argparse
 import base64
 import json

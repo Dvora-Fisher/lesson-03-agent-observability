@@ -4,6 +4,8 @@
     python simulate.py --n 30 --fast   # 30 conversations, waits shortened 10x
     python simulate.py --db runs/after.db   # a separate database, to compare before and after a change
 """
+import truststore
+truststore.inject_into_ssl()
 import argparse
 import os
 import random

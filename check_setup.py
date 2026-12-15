@@ -2,6 +2,8 @@
 
     python check_setup.py
 """
+import truststore
+truststore.inject_into_ssl()
 import importlib.util
 import os
 import sys
