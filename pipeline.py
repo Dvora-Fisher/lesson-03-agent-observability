@@ -11,6 +11,7 @@ from pathlib import Path
 
 from agent.config import DEFAULT_DB, ROOT
 from analytics import extract, load, report, transform
+from statistics import median
 
 sys.stdout.reconfigure(encoding="utf-8")
 parser = argparse.ArgumentParser()
@@ -30,6 +31,16 @@ metrics = transform.run(raw)
 k = metrics["kpis"]
 print(f"2. transform p95 {k['p95_ms'] / 1000:.1f}s · ${k['cost_per_conversation']:.4f} per conversation · "
       f"tool errors {k['tool_error_rate']:.1%} · loops {k['loop_turn_rate']:.1%} · thumbs up {k['thumbs_up_rate']:.1%}")
+
+# Alert on abnormal daily latency
+daily = sorted(metrics["daily"], key=lambda d: d["day"])
+
+if len(daily) >= 2:
+    previous_median = median(d["p95_ms"] for d in daily[:-1])
+    last_p95 = daily[-1]["p95_ms"]
+
+    if last_p95 > 2 * previous_median:
+        print("WARNING: Abnormally high p95 latency!")
 
 if args.source == "db":
     load.to_db(args.db, metrics)
